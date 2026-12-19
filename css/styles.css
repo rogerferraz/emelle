@@ -1784,6 +1784,7 @@ body.mode-3d-webgl .overlay-legend,
 body.mode-3d-webgl .draft-bar,
 body.mode-3d-webgl .scale-bar-wrap,
 body.mode-3d-webgl #btn-toggle-3d,
+body.mode-3d-webgl #btn-toggle-roofs,
 body.mode-3d-webgl #btn-measure,
 body.mode-3d-webgl #btn-toggle-layers,
 body.mode-3d-webgl #layers-panel {

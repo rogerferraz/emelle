@@ -546,9 +546,29 @@ window.EmelleRenderer = class EmelleRenderer {
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   }
 
+  _getNordicRoofStyle(geo, bData) {
+    const sig = bData ? `${bData.kind || ''}|${bData.name || ''}` : '';
+    if (geo._nordicPal && geo._nordicPalSig === sig) return geo._nordicPal;
+    if (geo._cachedDistrictId === undefined) {
+      const dObj = EmelleGeo.findDistrictAt(geo.centroid, this.districts);
+      geo._cachedDistrictId = dObj ? dObj.id : null;
+    }
+    const isRural = (!geo._cachedDistrictId) && geo.centroid[0] > 1050 && geo.centroid[1] < 450 && geo.centroid[1] > -2900;
+    const floors = this._getBuildingFloors(geo.id, bData, geo);
+    let pal = { roof: '#6b4c3b', wall: '#d8ccb8' };
+    if (window.EmelleSvgFacade && typeof window.EmelleSvgFacade.getBuildingStyle === 'function') {
+      const st = window.EmelleSvgFacade.getBuildingStyle(geo.index, bData, geo._cachedDistrictId, isRural, floors);
+      if (st && st.pal) pal = st.pal;
+    }
+    geo._nordicPal = pal;
+    geo._nordicPalSig = sig;
+    return pal;
+  }
+
   _ensureBuildingKindTileCache(state) {
     const filter = state.view.buildingFilter || 'all';
-    const sig = `${this._buildingCacheVersion}|${state.isAdmin ? 1 : 0}|${filter}|${state.view.showBuildings ? 1 : 0}`;
+    const roofMode = state.view.roofMode || 'realistic';
+    const sig = `${this._buildingCacheVersion}|${state.isAdmin ? 1 : 0}|${filter}|${state.view.showBuildings ? 1 : 0}|${roofMode}`;
     if (this._builtCacheSig === sig) return;
     this._builtCacheSig = sig;
 
@@ -559,6 +579,8 @@ window.EmelleRenderer = class EmelleRenderer {
 
     if (!state.view.showBuildings || !state.world || !state.world.buildings) return;
     const registered = state.world.buildings;
+    const kindMap = Object.create(null);
+    for (const k of (state.world.buildingKinds || [])) kindMap[k.id] = k;
     const ts = this._buildingTileSize;
 
     for (const bId of Object.keys(registered)) {
@@ -580,9 +602,15 @@ window.EmelleRenderer = class EmelleRenderer {
       if (!tile) continue;
 
       if (!tile.kindPaths) tile.kindPaths = Object.create(null);
-      const kId = bData.kind || 'residence';
-      let kp = tile.kindPaths[kId];
-      if (!kp) { kp = new Path2D(); tile.kindPaths[kId] = kp; }
+      let fillColor;
+      if (roofMode === 'realistic') {
+        fillColor = this._getNordicRoofStyle(geo, bData).roof;
+      } else {
+        const km = kindMap[bData.kind || 'residence'];
+        fillColor = (km && km.color) || '#3b82f6';
+      }
+      let kp = tile.kindPaths[fillColor];
+      if (!kp) { kp = new Path2D(); tile.kindPaths[fillColor] = kp; }
       this._addRing(kp, geo.ring, true);
 
       if (bData.secret) {
@@ -1749,6 +1777,7 @@ window.EmelleRenderer = class EmelleRenderer {
     const kindMap = Object.create(null);
     for (const k of (state.world.buildingKinds || [])) kindMap[k.id] = k;
     const filter = state.view.buildingFilter || 'all';
+    const roofMode = state.view.roofMode || 'realistic';
 
     const seen = new Set();
     const items = [];
@@ -1813,8 +1842,9 @@ window.EmelleRenderer = class EmelleRenderer {
       const isSelected = state.selected && state.selected.type === 'building' && state.selected.id === geo.id;
       const isHovered = state.hover && state.hover.type === 'building' && state.hover.id === geo.id;
 
-      // Determina cor do telhado
+      // Determina cor do telhado (Nórdicos realistas por padrão, ou Cores por Tipo de imóvel)
       let roofColor = T.buildingFill;
+      let nordicPal = null;
       let isVisibleReg = false;
       if (state.view.showBuildings && bData && (!bData.secret || state.isAdmin)) {
         let passFilter = true;
@@ -1823,10 +1853,16 @@ window.EmelleRenderer = class EmelleRenderer {
           else passFilter = (bData.kind === filter);
         }
         if (passFilter) {
-          const km = kindMap[bData.kind];
-          if (km) {
-            roofColor = km.color;
+          if (roofMode === 'realistic') {
+            nordicPal = this._getNordicRoofStyle(geo, bData);
+            roofColor = nordicPal.roof;
             isVisibleReg = true;
+          } else {
+            const km = kindMap[bData.kind];
+            if (km) {
+              roofColor = km.color;
+              isVisibleReg = true;
+            }
           }
         }
       }
@@ -1845,12 +1881,26 @@ window.EmelleRenderer = class EmelleRenderer {
         ];
       }
 
-      // Mistura sutil da cor do telhado nas paredes para harmonizar (mantendo paredes claras e legíveis!)
-      const rRgb = isVisibleReg ? this._hexToRgbArr(roofColor) : baseWallRgb;
-      const wallMix = isVisibleReg ? (isNight ? 0.34 : 0.22) : 0;
-      const wr = baseWallRgb[0] * (1 - wallMix) + rRgb[0] * wallMix;
-      const wg = baseWallRgb[1] * (1 - wallMix) + rRgb[1] * wallMix;
-      const wb = baseWallRgb[2] * (1 - wallMix) + rRgb[2] * wallMix;
+      // Cor real da fachada nórdica (no modo Nórdicos) ou mistura sutil da categoria (no modo Tipos)
+      let wr, wg, wb;
+      if (nordicPal) {
+        const wRgb = this._hexToRgbArr(nordicPal.wall);
+        if (isNight) {
+          wr = baseWallRgb[0] * 0.58 + wRgb[0] * 0.42;
+          wg = baseWallRgb[1] * 0.58 + wRgb[1] * 0.42;
+          wb = baseWallRgb[2] * 0.58 + wRgb[2] * 0.42;
+        } else {
+          wr = wRgb[0];
+          wg = wRgb[1];
+          wb = wRgb[2];
+        }
+      } else {
+        const rRgb = isVisibleReg ? this._hexToRgbArr(roofColor) : baseWallRgb;
+        const wallMix = isVisibleReg ? (isNight ? 0.34 : 0.22) : 0;
+        wr = baseWallRgb[0] * (1 - wallMix) + rRgb[0] * wallMix;
+        wg = baseWallRgb[1] * (1 - wallMix) + rRgb[1] * wallMix;
+        wb = baseWallRgb[2] * (1 - wallMix) + rRgb[2] * wallMix;
+      }
 
       // Determina orientação exata (CW vs CCW) do polígono inteiro (perfeito inclusive para prédios em L ou com pátio!)
       let signedA = 0;
@@ -1962,10 +2012,9 @@ window.EmelleRenderer = class EmelleRenderer {
       for (let i = 0; i < tiles.length; i++) {
         const tile = tiles[i];
         if (!tile.kindPaths) continue;
-        for (const kId of Object.keys(tile.kindPaths)) {
-          const kp = tile.kindPaths[kId];
-          const km = kindMap[kId] || { color: '#3b82f6' };
-          ctx.fillStyle = km.color;
+        for (const fillColor of Object.keys(tile.kindPaths)) {
+          const kp = tile.kindPaths[fillColor];
+          ctx.fillStyle = fillColor;
           ctx.fill(kp);
           if (zoom > 0.52) {
             ctx.strokeStyle = 'rgba(15, 23, 42, 0.32)';
@@ -1985,6 +2034,7 @@ window.EmelleRenderer = class EmelleRenderer {
     }
 
     // 2. Destaque nítido do prédio em hover ou selecionado (cadastrado ou não)
+    const roofMode = state.view.roofMode || 'realistic';
     const activeIds = [];
     if (state.hover && state.hover.type === 'building') {
       activeIds.push({ id: state.hover.id, isSelected: false });
@@ -1999,12 +2049,15 @@ window.EmelleRenderer = class EmelleRenderer {
       const bData = registered[item.id];
       const isVisibleReg = bData && (!bData.secret || state.isAdmin);
       const km = isVisibleReg ? (kindMap[bData.kind] || { color: '#3b82f6' }) : null;
+      const activeFill = isVisibleReg
+        ? (roofMode === 'realistic' ? this._getNordicRoofStyle(geo, bData).roof : (km ? km.color : '#3b82f6'))
+        : null;
 
       ctx.save();
-      if (isVisibleReg && km) {
-        ctx.shadowColor = km.color;
+      if (isVisibleReg && activeFill) {
+        ctx.shadowColor = activeFill;
         ctx.shadowBlur = item.isSelected ? 14 : 8;
-        ctx.fillStyle = km.color;
+        ctx.fillStyle = activeFill;
         ctx.fill(geoPath);
         ctx.shadowBlur = 0;
         ctx.strokeStyle = item.isSelected ? '#ffffff' : 'rgba(15, 23, 42, 0.92)';

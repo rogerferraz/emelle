@@ -45,6 +45,7 @@
     activeTool: 'select', // 'select' | 'add-poi' | 'edit-district' | 'draw-street' | 'draw-transit' | 'measure'
     view: {
       is3D: true,
+      roofMode: 'realistic', // 'realistic' (telhados nórdicos — padrão em 2D, 2.5D e 3D Livre) | 'type' (cores por tipo)
       heightScale3D: 1.15,
       showPois: true,
       showBuildings: true,
@@ -157,7 +158,7 @@
       $('btn-toggle-webgl3d').classList.add('active');
 
       try {
-        viewer3d.open(state.world, camera.x, camera.y, camera.zoom, renderer.theme);
+        viewer3d.open(state.world, camera.x, camera.y, camera.zoom, renderer.theme, state.view.roofMode);
         if (state.selected && state.selected.type === 'building') {
           viewer3d.highlightBuilding(state.selected.id, state.world);
         }
@@ -3556,12 +3557,35 @@
     };
     $('btn-3d-aerial').onclick = () => { if (isWebGL3DActive()) viewer3d.setAerialView(); };
     $('btn-3d-north').onclick = () => { if (isWebGL3DActive()) viewer3d.resetNorth(); };
+    // Estilo de telhados sincronizado em TODOS os modos (2D, 2.5D e 3D Livre): Nórdicos (padrão) vs Tipos
+    const syncRoofModeUI = () => {
+      const isNordic = state.view.roofMode !== 'type';
+      const topBtn = $('btn-toggle-roofs');
+      if (topBtn) {
+        topBtn.classList.toggle('active', isNordic);
+        const ico = $('roofs-icon');
+        const lbl = $('roofs-label');
+        if (ico) ico.textContent = isNordic ? '🏛️' : '🎨';
+        if (lbl) lbl.textContent = isNordic ? 'Nórdicos' : 'Tipos';
+      }
+      const btn3d = $('btn-3d-roofs');
+      if (btn3d) {
+        btn3d.textContent = isNordic ? '🏛️ Nórdicos' : '🎨 Tipos';
+        btn3d.classList.toggle('active', isNordic);
+      }
+    };
+    const toggleRoofMode = () => {
+      state.view.roofMode = state.view.roofMode === 'type' ? 'realistic' : 'type';
+      syncRoofModeUI();
+      if (viewer3d) viewer3d.setRoofMode(state.view.roofMode);
+      requestRender();
+    };
+    if ($('btn-toggle-roofs')) $('btn-toggle-roofs').onclick = toggleRoofMode;
+    syncRoofModeUI();
+
     $('btn-3d-roofs').onclick = () => {
       if (!isWebGL3DActive()) return;
-      const nextMode = viewer3d.roofMode === 'type' ? 'realistic' : 'type';
-      viewer3d.setRoofMode(nextMode);
-      $('btn-3d-roofs').textContent = nextMode === 'type' ? '🎨 Tipos' : '🏛️ Nórdicos';
-      $('btn-3d-roofs').classList.toggle('active', nextMode === 'realistic');
+      toggleRoofMode();
     };
     $('btn-3d-labels').onclick = () => {
       if (!isWebGL3DActive()) return;

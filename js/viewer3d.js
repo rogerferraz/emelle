@@ -20,7 +20,7 @@ window.EmelleViewer3D = class EmelleViewer3D {
     this.active = false;
     this.initialized = false;
     this.theme = 'parchment';
-    this.roofMode = 'type'; // 'type' (cor por categoria) | 'realistic' (telhados nórdicos)
+    this.roofMode = 'realistic'; // 'realistic' (telhados nórdicos — padrão) | 'type' (cor por categoria)
     this.showLabels = true;
 
     // Estado da câmera orbital / sobrevoo livre
@@ -7890,8 +7890,9 @@ window.EmelleViewer3D = class EmelleViewer3D {
     this.scene.add(this._highlightMesh);
   }
 
-  open(world, x, y, zoom2d, theme) {
+  open(world, x, y, zoom2d, theme, roofMode) {
     this.theme = theme || 'parchment';
+    if (roofMode) this.roofMode = roofMode === 'type' ? 'type' : 'realistic';
     this.container.classList.remove('hidden');
     if (this._labelsLayer) this._labelsLayer.classList.remove('hidden');
 
@@ -7903,6 +7904,7 @@ window.EmelleViewer3D = class EmelleViewer3D {
       this._worldRef = world;
     }
     this.setTheme(this.theme);
+    this.setRoofMode(this.roofMode);
 
     this.target.x = x;
     this.target.z = y;
