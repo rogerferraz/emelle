@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Emelle Realista — Atlas Metropolitano (450k)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body class="theme-parchment mode-view">
+  <!-- Canvas ocupando 100% da tela -->
+  <canvas id="map-canvas" aria-label="Mapa interativo da cidade de Emelle"></canvas>
+  <!-- Container WebGL / Three.js do Visualizador 3D Completo -->
+  <div id="viewer3d-container" class="viewer3d-container hidden" aria-label="Visualizador 3D interativo de Emelle"></div>
+  <!-- Camada de Rótulos Inteligentes (LOD) projetados sobre o 3D -->
+  <div id="viewer3d-labels" class="viewer3d-labels hidden" aria-label="Rótulos de estabelecimentos em 3D"></div>
+
+  <!-- Barra superior esquerda: Busca estilo Google Maps + Botão Camadas -->
+  <div class="hud-top-left">
+    <div class="search-box" id="search-box">
+      <button class="icon-btn" id="btn-toggle-layers" title="Camadas e Legenda" aria-label="Camadas">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+      </button>
+      <input type="text" id="search-input" placeholder="Buscar em Emelle (locais, imóveis, distritos, ruas)..." autocomplete="off" />
+      <button class="icon-btn hidden" id="btn-clear-search" title="Limpar busca" aria-label="Limpar busca">✕</button>
+      <div class="city-badge" id="city-badge" title="Atlas Metropolitano de Emelle (450k)">Emelle 450k</div>
+    </div>
+    <div class="search-results hidden" id="search-results"></div>
+
+    <!-- Chips rápidos de categoria (desktop) -->
+    <div class="quick-chips" id="quick-chips">
+      <button class="chip active" data-overlay="">🗺️ Mapa</button>
+      <button class="chip" data-overlay="wealth">💰 Riqueza</button>
+      <button class="chip" data-overlay="education">🎓 Educação</button>
+      <button class="chip" data-overlay="crime">🗡️ Crime</button>
+      <button class="chip" data-toggle="transit" id="chip-transit">🚋 Transporte</button>
+    </div>
+  </div>
+
+  <!-- Barra superior direita: Tema, Régua, Modo Gestor / Jogador -->
+  <div class="hud-top-right">
+    <div class="pill-group">
+      <button class="pill-btn active" id="btn-toggle-3d" title="Alternar volumetria 2.5D dos edifícios (alturas reais por andares)">
+        <span>🧊</span>
+        <span class="hide-sm">2.5D</span>
+      </button>
+      <button class="pill-btn pill-webgl3d" id="btn-toggle-webgl3d" title="Abrir Visualizador 3D Interativo Completo (girar 360°, inclinar até o nível da rua e sobrevoar Emelle)">
+        <span>🌍</span>
+        <span class="hide-sm">3D Livre</span>
+      </button>
+      <button class="pill-btn" id="btn-theme" title="Alterar estilo visual do mapa">
+        <span id="theme-icon">📜</span>
+        <span class="hide-sm" id="theme-label">Pergaminho</span>
+      </button>
+      <button class="pill-btn" id="btn-measure" title="Medir distância e tempo de viagem">
+        <span>📏</span>
+        <span class="hide-sm">Medir</span>
+      </button>
+    </div>
+
+    <!-- Controle de Modo (oculto no menu superior para jogadores; exibido apenas após ativar Modo Gestor via Ctrl+Shift+G) -->
+    <div class="pill-group hidden" id="mode-controls">
+      <button class="pill-btn pill-admin" id="btn-toggle-admin" title="Alternar entre Modo Visualização (Jogador) e Modo Gestor (Mestre)">
+        <span id="mode-icon">🔓</span>
+        <span id="mode-label">Modo Gestor</span>
+      </button>
+      <button class="pill-btn pill-publish hidden" id="btn-open-publish" title="Publicar mapa ou gerar link somente-leitura para jogadores">
+        <span>🚀</span>
+        <span class="hide-sm">Publicar</span>
+      </button>
+    </div>
+
+    <!-- Badge discreto quando aberto em modo somente leitura travado -->
+    <div class="readonly-badge hidden" id="readonly-badge" title="Mapa publicado em modo somente leitura">
+      👁️ Modo Jogador
+    </div>
+  </div>
+
+  <!-- Barra flutuante de Ferramentas de Gestão (visível apenas no Modo Gestor) -->
+  <div class="admin-toolbar hidden" id="admin-toolbar">
+    <div class="admin-toolbar-title">GESTÃO</div>
+    <button class="tool-btn active" data-tool="select" title="Selecionar elementos e arrastar pins">
+      <span class="tool-ico">👆</span>
+      <span class="tool-lbl">Selecionar</span>
+    </button>
+    <button class="tool-btn" data-tool="add-poi" title="Clique no mapa para adicionar um Ponto de Interesse">
+      <span class="tool-ico">📍</span>
+      <span class="tool-lbl">Novo Pin</span>
+    </button>
+    <button class="tool-btn" data-tool="edit-building" title="Clique em qualquer um dos 24.487 edifícios para cadastrar ou editar imóveis e estabelecimentos">
+      <span class="tool-ico">🏠</span>
+      <span class="tool-lbl">Imóveis</span>
+    </button>
+    <button class="tool-btn" data-tool="edit-district" title="Clique em um distrito para editar índices e dados">
+      <span class="tool-ico">🏘️</span>
+      <span class="tool-lbl">Distritos</span>
+    </button>
+    <button class="tool-btn" data-tool="draw-street" title="Clique em uma estrada existente ou trace uma nova rua/avenida">
+      <span class="tool-ico">🛣️</span>
+      <span class="tool-lbl">Ruas</span>
+    </button>
+    <button class="tool-btn" data-tool="draw-transit" title="Trace uma linha de transporte público e marque paradas">
+      <span class="tool-ico">🚋</span>
+      <span class="tool-lbl">Transporte</span>
+    </button>
+    <div class="toolbar-sep"></div>
+    <button class="tool-btn" id="btn-new-overlay" title="Criar nova camada temática sobreposta (ex: Magia, Aluguel, Saneamento)">
+      <span class="tool-ico">🎨</span>
+      <span class="tool-lbl">+ Camada</span>
+    </button>
+    <button class="tool-btn" id="btn-preview-player" title="Pré-visualizar exatamente como os jogadores verão (sem edição e sem segredos)">
+      <span class="tool-ico">👁️</span>
+      <span class="tool-lbl">Ver Jogador</span>
+    </button>
+  </div>
+
+  <!-- Banner de pré-visualização como jogador -->
+  <div class="preview-banner hidden" id="preview-banner">
+    <span>👁️ Pré-visualizando como <strong>Jogador</strong> (edição desativada e segredos ocultos)</span>
+    <button class="btn btn-sm btn-primary" id="btn-exit-preview">Voltar à Gestão</button>
+  </div>
+
+  <!-- Barra de contexto ao desenhar Rua, Linha de Transporte ou Régua -->
+  <div class="draft-bar hidden" id="draft-bar">
+    <div class="draft-info" id="draft-info">Clique no mapa para marcar pontos</div>
+    <div class="draft-actions" id="draft-actions"></div>
+  </div>
+
+  <!-- Barra Flutuante Imersiva (Modo A Bordo + Explorar a Rua / Bicicleta) -->
+  <div class="hud-immersive hidden" id="hud-immersive" role="region" aria-label="Navegação Imersiva 3D">
+    <!-- Painel Modo A Bordo (Bonde, Trem Räls, Carga Porto, Balsa) -->
+    <div class="imm-pane hidden" id="imm-ride-pane">
+      <div class="imm-top-row">
+        <div class="imm-telemetry">
+          <span class="imm-badge" id="imm-ride-line">R1 · Ringlinjen</span>
+          <span class="imm-status" id="imm-ride-status">Próxima parada...</span>
+          <span class="imm-metric" id="imm-ride-metric">0 km/h</span>
+        </div>
+        <button class="hud-3d-btn hud-3d-exit imm-exit-btn" id="btn-imm-exit-ride" title="Voltar à visão aérea 3D (Esc)">✕ Sair</button>
+      </div>
+      <div class="imm-controls-row">
+        <div class="imm-group" aria-label="Escolher transporte">
+          <button class="imm-pill active" data-ride-vehicle="tram" title="Embarcar no Bonde Circular R1 (Ringlinjen)">🚋 Bonde R1</button>
+          <button class="imm-pill" data-ride-vehicle="rals" title="Embarcar no Trem Metropolitano Räls System">🚆 Trem Räls</button>
+          <button class="imm-pill" data-ride-vehicle="freight" title="Embarcar no Trem de Carga da Hamnbanan até o Porto">🚂 Carga Porto</button>
+          <button class="imm-pill" data-ride-vehicle="ferry" title="Embarcar na Balsa B1 pela Baía de Emelle">⛴️ Balsa B1</button>
+        </div>
+        <span class="hud-3d-sep"></span>
+        <div class="imm-group" aria-label="Ângulo da câmera">
+          <button class="imm-pill active" data-ride-view="cab" title="Visão frontal da cabine">Cabine</button>
+          <button class="imm-pill" data-ride-view="left" title="Janela esquerda">Esq.</button>
+          <button class="imm-pill" data-ride-view="right" title="Janela direita">Dir.</button>
+          <button class="imm-pill" data-ride-view="chase" title="Acompanhar por fora">Fora</button>
+        </div>
+        <span class="hud-3d-sep"></span>
+        <div class="imm-group" aria-label="Velocidade da viagem">
+          <button class="imm-pill active" data-ride-speed="1">1×</button>
+          <button class="imm-pill" data-ride-speed="2">2×</button>
+          <button class="imm-pill" data-ride-speed="3">3×</button>
+          <button class="imm-pill" id="btn-ride-pause" title="Pausar/Retomar viagem (Espaço)">⏸</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Painel Modo Explorar a Rua (A Pé / Bicicleta / Street View) -->
+    <div class="imm-pane hidden" id="imm-street-pane">
+      <div class="imm-top-row">
+        <div class="imm-telemetry">
+          <span class="imm-badge imm-badge-street" id="imm-street-loc">📍 Emelle</span>
+          <span class="imm-status" id="imm-street-name">Explorando ao nível da rua</span>
+          <span class="imm-metric" id="imm-street-compass">🧭 N · 0 km/h</span>
+        </div>
+        <button class="hud-3d-btn hud-3d-exit imm-exit-btn" id="btn-imm-exit-street" title="Voltar à visão aérea 3D (Esc)">✕ Visão Aérea</button>
+      </div>
+      <div class="imm-controls-row">
+        <div class="imm-group" aria-label="Modo de locomoção">
+          <button class="imm-pill active" data-street-sub="walk" title="Caminhar pelas calçadas e praças (Shift para correr)">🚶 A Pé</button>
+          <button class="imm-pill" data-street-sub="bike" title="Pedalar pelas avenidas e ciclovias de Emelle (Shift para acelerar)">🚴 Bicicleta</button>
+        </div>
+        <span class="hud-3d-sep"></span>
+        <button class="imm-pill" id="btn-street-pickdrop" title="Ver de cima e clicar em qualquer rua ou praça para se teletransportar até lá">📍 Escolher Rua</button>
+        <span class="imm-hint" id="imm-street-hint">WASD/Setas ou clique no chão · Arraste para olhar 360° · Clique em prédios para ver ficha</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Barra de Navegação do Visualizador 3D Interativo -->
+  <div class="hud-3d-bar hidden" id="hud-3d-bar" role="toolbar" aria-label="Controles do Visualizador 3D">
+    <div class="hud-3d-row">
+      <button class="hud-3d-btn" id="btn-3d-rot-l" title="Girar 45° para esquerda (Q)">↺ −45°</button>
+      <button class="hud-3d-btn" id="btn-3d-rot-r" title="Girar 45° para direita (E)">↻ +45°</button>
+      <button class="hud-3d-btn hud-3d-imm" id="btn-3d-street" title="Explorar Emelle ao nível da rua a pé, de bicicleta ou clicando no chão">🚶 Rua</button>
+      <button class="hud-3d-btn hud-3d-imm" id="btn-3d-ride" title="Embarcar em primeira pessoa no Bonde R1, Trem Räls, Carga do Porto ou Balsa">🚋 A Bordo</button>
+      <button class="hud-3d-btn" id="btn-3d-aerial" title="Vista aérea panorâmica (R)">🛰️ Aérea</button>
+      <button class="hud-3d-btn" id="btn-3d-roofs" title="Alternar telhados por tipo de imóvel vs telhados nórdicos realistas">🎨 Tipos</button>
+      <button class="hud-3d-btn active" id="btn-3d-labels" title="Mostrar/ocultar rótulos flutuantes de estabelecimentos e marcos em 3D">🏷️ Rótulos</button>
+      <button class="hud-3d-btn" id="btn-3d-north" title="Alinhar câmera ao Norte">🧭 Norte</button>
+      <span class="hud-3d-sep"></span>
+      <button class="hud-3d-btn hud-3d-spot" data-3d-spot="palace" title="Sobrevoar o Palácio Real de Emelle">👑 Palácio</button>
+      <button class="hud-3d-btn hud-3d-spot" data-3d-spot="station" title="Sobrevoar a Estação de Emelle (Räls System)">🚆 Estação</button>
+      <button class="hud-3d-btn hud-3d-spot" data-3d-spot="stadium" title="Sobrevoar a Toliv Nationalarena (Estádio)">🏟️ Estádio</button>
+      <button class="hud-3d-btn hud-3d-spot" data-3d-spot="airport" title="Sobrevoar o Aeroporto Internacional de Emelle (EME)">✈️ Aeroporto</button>
+      <button class="hud-3d-btn hud-3d-spot" data-3d-spot="deepport" title="Sobrevoar o Complexo Portuário Internacional de Emelle (Hamnbanan)">🚢 Porto</button>
+      <button class="hud-3d-btn hud-3d-spot" data-3d-spot="harbor" title="Sobrevoar Södra Hamnen e o calçadão histórico">⚓ Cais</button>
+      <span class="hud-3d-sep"></span>
+      <button class="hud-3d-btn hud-3d-exit" id="btn-3d-exit" title="Voltar ao mapa 2D/2.5D">✕ 2D</button>
+    </div>
+    <div class="hud-3d-hint">
+      Arraste: mover · Botão dir. ou Shift+arraste: girar 360° e inclinar · Roda: zoom · WASD/Setas: voar · Clique em um prédio para ver a ficha
+    </div>
+  </div>
+
+  <!-- Painel Lateral de Camadas e Legenda -->
+  <aside class="layers-panel hidden" id="layers-panel">
+    <div class="panel-header">
+      <h2>Camadas do Mapa</h2>
+      <button class="icon-btn" id="btn-close-layers" aria-label="Fechar painel de camadas">✕</button>
+    </div>
+    <div class="panel-body">
+      <section class="panel-section">
+        <h3>Elementos Visíveis</h3>
+        <label class="toggle-row">
+          <input type="checkbox" id="chk-pois" checked />
+          <span>📍 Pontos de Interesse</span>
+        </label>
+        <div class="sub-filter" id="poi-filter-wrap">
+          <select id="sel-poi-filter" aria-label="Filtrar categoria de POI">
+            <option value="all">Todas as categorias</option>
+          </select>
+        </div>
+        <label class="toggle-row">
+          <input type="checkbox" id="chk-3d" checked />
+          <span>🧊 Volumetria 2.5D (alturas reais)</span>
+        </label>
+        <div class="sub-filter" id="height-3d-wrap">
+          <div class="range-head">
+            <span>Altura 3D</span>
+            <span id="height-3d-val">1.15×</span>
+          </div>
+          <input type="range" id="rng-3d-height" min="50" max="220" value="115" />
+        </div>
+        <label class="toggle-row">
+          <input type="checkbox" id="chk-buildings" checked />
+          <span>🏠 Imóveis e Estabelecimentos</span>
+        </label>
+        <div class="sub-filter" id="building-filter-wrap">
+          <select id="sel-building-filter" aria-label="Filtrar tipo de imóvel">
+            <option value="all">Todos os imóveis</option>
+          </select>
+          <div class="building-legend" id="building-legend"></div>
+        </div>
+        <label class="toggle-row">
+          <input type="checkbox" id="chk-districts" checked />
+          <span>🗺️ Demarcação de Distritos</span>
+        </label>
+        <label class="toggle-row">
+          <input type="checkbox" id="chk-streets" checked />
+          <span>🛣️ Nomes de Ruas e Avenidas</span>
+        </label>
+        <label class="toggle-row">
+          <input type="checkbox" id="chk-transit" checked />
+          <span>🚋 Linhas de Transporte Público</span>
+        </label>
+      </section>
+
+      <section class="panel-section">
+        <div class="section-head-row">
+          <h3>Camadas Sobrepostas</h3>
+          <button class="link-btn admin-only hidden" id="btn-add-overlay-inline">+ Nova</button>
+        </div>
+        <div class="overlay-list" id="overlay-list"></div>
+        <div class="opacity-control hidden" id="overlay-opacity-wrap">
+          <div class="range-head">
+            <span>Opacidade da camada</span>
+            <span id="overlay-opacity-val">45%</span>
+          </div>
+          <input type="range" id="rng-overlay-opacity" min="15" max="85" value="45" />
+        </div>
+      </section>
+
+      <section class="panel-section" id="transit-lines-section">
+        <h3>Linhas de Transporte</h3>
+        <div class="transit-list" id="transit-list"></div>
+      </section>
+
+      <section class="panel-section">
+        <h3>Estilo Cartográfico</h3>
+        <div class="theme-picker">
+          <button class="theme-opt active" data-theme="parchment">📜 Pergaminho</button>
+          <button class="theme-opt" data-theme="maps">🗺️ Urbano</button>
+          <button class="theme-opt" data-theme="night">🌙 Noturno</button>
+        </div>
+      </section>
+    </div>
+  </aside>
+
+  <!-- Legenda Flutuante quando há Camada Temática ativa -->
+  <div class="overlay-legend hidden" id="overlay-legend">
+    <div class="legend-title" id="legend-title">Riqueza</div>
+    <div class="legend-bar" id="legend-bar"></div>
+    <div class="legend-labels">
+      <span id="legend-low">Baixo</span>
+      <span id="legend-high">Alto</span>
+    </div>
+  </div>
+
+  <!-- Pop-up / Cartão de Detalhes (POI, Distrito, Rua, Transporte) -->
+  <aside class="info-card hidden" id="info-card" role="dialog" aria-live="polite">
+    <button class="info-close" id="btn-close-info" aria-label="Fechar detalhes">✕</button>
+    <div id="info-card-content"></div>
+  </aside>
+
+  <!-- Controles Inferiores Direitos (Zoom + / - / Reset / Escala / Coordenadas) -->
+  <div class="hud-bottom-right">
+    <div class="zoom-controls">
+      <button class="zoom-btn" id="btn-zoom-in" title="Ampliar (+)" aria-label="Ampliar">+</button>
+      <button class="zoom-btn" id="btn-zoom-out" title="Reduzir (-)" aria-label="Reduzir">−</button>
+      <button class="zoom-btn" id="btn-reset-view" title="Centralizar Emelle" aria-label="Centralizar Emelle">⌖</button>
+    </div>
+    <div class="map-status-bar">
+      <div class="scale-bar-wrap">
+        <div class="scale-bar-line" id="scale-bar-line"></div>
+        <span id="scale-bar-label">200 m</span>
+      </div>
+      <div class="cursor-status" id="cursor-status">Emelle</div>
+    </div>
+  </div>
+
+  <!-- Modal Genérico (Criar/Editar POI, Distrito, Rua, Transporte, Nova Camada, Publicação/PIN) -->
+  <div class="modal-backdrop hidden" id="modal-backdrop">
+    <div class="modal-dialog" id="modal-dialog" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <h2 id="modal-title">Título</h2>
+        <button class="icon-btn" id="btn-close-modal" aria-label="Fechar">✕</button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+      <div class="modal-footer" id="modal-footer"></div>
+    </div>
+  </div>
+
+  <!-- Lightbox para ampliar fotos de fachadas e locais -->
+  <div class="lightbox-backdrop hidden" id="lightbox-backdrop">
+    <button class="lightbox-close" id="btn-close-lightbox" aria-label="Fechar imagem">✕</button>
+    <img id="lightbox-img" src="" alt="Visualização ampliada" />
+    <div class="lightbox-caption" id="lightbox-caption"></div>
+  </div>
+
+  <!-- Toast de notificações -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <!-- Dados do Mapa e Scripts -->
+  <script src="data/emelle-map.js"></script>
+  <script src="js/geo.js"></script>
+  <script src="js/default-world.js"></script>
+  <script src="data/emelle-world.js"></script>
+  <script src="js/camera.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/facade-studio.js"></script>
+  <script src="js/svg-facade.js"></script>
+  <script src="js/lib/three.min.js"></script>
+  <script src="js/viewer3d.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
